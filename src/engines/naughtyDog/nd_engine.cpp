@@ -66,8 +66,8 @@ constexpr uintptr_t kZoomLook = 0x750;
 constexpr double kZoomMaxPitch = 75;
 
 // CameraControlCover: the view eases toward a target. Yaw: level directions, target +0x4a0 and current +0x490. Pitch:
-// degrees, target +0x484 and current +0x480, + looks down, clamped by the game to 80 (about one view degree each near
-// level). We turn both so that the view follows the gyro at once.
+// degrees, target +0x484 and current +0x480, + looks up (in game; the view copy's pitch suggested the opposite), clamped
+// by the game to 80 (about one view degree each near level). We turn both so that the view follows the gyro at once.
 constexpr uintptr_t kCoverYawTarget = 0x4a0, kCoverYawCurrent = 0x490, kCoverPitchTarget = 0x484, kCoverPitchCurrent = 0x480;
 constexpr double kCoverMaxPitch = 80;
 
@@ -186,7 +186,7 @@ void turn_cover(uintptr_t control, double pitch, double yaw) {
     for (const uintptr_t at : {kCoverPitchTarget, kCoverPitchCurrent}) {
         float angle = 0;
         if (!mem::rd(control + at, angle) || !std::isfinite(angle)) return;
-        const auto out = static_cast<float>(std::clamp(static_cast<double>(angle) - pitch, -kCoverMaxPitch, kCoverMaxPitch));
+        const auto out = static_cast<float>(std::clamp(static_cast<double>(angle) + pitch, -kCoverMaxPitch, kCoverMaxPitch));
         mem::guarded_store(control + at, &out, sizeof out);
     }
 }
@@ -354,7 +354,7 @@ public:
             g_pending_pitch = g_pending_yaw = 0;
             ReleaseSRWLockExclusive(&g_turn_lock);
         }
-        f.view_id = shown == Kind::Strafe ? 1 : shown == Kind::Zoom ? 2 : 0;
+        f.view_id = shown == Kind::None ? 0 : shown == Kind::Zoom ? 2 : 1;
         f.target = index >= 0 ? kClasses[static_cast<size_t>(index)].name : "another camera";
         return f;
     }
@@ -374,7 +374,7 @@ public:
 
     std::string status_scene() const override {
         if (!g_hooked) return "view=default (gyro as right stick)";
-        return shown_ == Kind::Strafe ? "view=on foot" : shown_ == Kind::Zoom ? "view=aim" : "view=none (another camera)";
+        return shown_ == Kind::None ? "view=none (another camera)" : shown_ == Kind::Zoom ? "view=aim" : "view=on foot";
     }
 
 private:
