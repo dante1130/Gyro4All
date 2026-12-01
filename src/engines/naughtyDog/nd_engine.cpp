@@ -60,7 +60,7 @@ constexpr uintptr_t kControlId = 0xbc, kControlState = 0x1b0;
 constexpr int kMaxNodes = 64;
 
 // CameraControlStrafe: level yaw direction, pitch setting (and its copy).
-constexpr uintptr_t kStrafeYaw = 0x300, kStrafePitch = 0x4cc, kStrafePitchCopy = 0x4c0;
+constexpr uintptr_t kStrafeYaw = 0x300, kStrafeYawSteered = 0x2f0, kStrafePitch = 0x4cc, kStrafePitchCopy = 0x4c0;
 // CameraControlZoom: 3D look direction. We keep its pitch within this (degrees) because the game's own limit is unknown.
 constexpr uintptr_t kZoomLook = 0x750;
 constexpr double kZoomMaxPitch = 75;
@@ -149,14 +149,17 @@ uintptr_t active_control(uintptr_t manager) {
 // --- turning a control's view -----------------------------------------------------------------------------------
 
 void turn_strafe(uintptr_t control, double pitch, double yaw) {
-    std::array<float, 3> dir{};
+    // We turn both yaw copies because the update rebuilds the view from +0x300 on foot but from +0x2f0 when it steers
+    // the camera itself (ropes, slides: the byte at +0x360 set).
+    for (const uintptr_t at : {kStrafeYawSteered, kStrafeYaw}) {
+        std::array<float, 3> dir{};
+        if (!mem::rd(control + at, dir) || !std::isfinite(dir[0]) || !std::isfinite(dir[2])) return;
+        turn_heading(dir[0], dir[2], kYawSense * yaw);
+        mem::guarded_store(control + at, dir.data(), sizeof(float) * dir.size());
+    }
     float setting = 0;
-    if (!mem::rd(control + kStrafeYaw, dir) || !mem::rd(control + kStrafePitch, setting) || !std::isfinite(dir[0]) ||
-        !std::isfinite(dir[2]) || !std::isfinite(setting))
-        return;
-    turn_heading(dir[0], dir[2], kYawSense * yaw);
+    if (!mem::rd(control + kStrafePitch, setting) || !std::isfinite(setting)) return;
     const float new_setting = static_cast<float>(strafe_setting(strafe_degrees(setting) + pitch));
-    mem::guarded_store(control + kStrafeYaw, dir.data(), sizeof(float) * dir.size());
     mem::guarded_store(control + kStrafePitch, &new_setting, sizeof new_setting);
     mem::guarded_store(control + kStrafePitchCopy, &new_setting, sizeof new_setting);
 }
